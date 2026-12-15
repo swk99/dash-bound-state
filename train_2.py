@@ -175,8 +175,9 @@ def choose_threshold(
         raise ValueError("Too few samples to choose threshold reliably.")
 
     prec, rec, thr = precision_recall_curve(y_true, p_pos)
-    prec2 = prec[1:]
-    rec2 = rec[1:]
+    # The final PR point has no corresponding threshold.
+    prec2 = prec[:-1]
+    rec2 = rec[:-1]
     thr2 = thr
 
     ap = float(average_precision_score(y_true, p_pos))
