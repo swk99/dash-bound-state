@@ -1,8 +1,8 @@
 # Shared settings for the gcp/*.sh scripts. Edit PROJECT if it changes.
 PROJECT=project-23668b40-6e48-43ee-8c6
-REGION=us-central1
-ZONE_A=us-central1-a          # workers + dash-redis-a (L0, L1)
-ZONE_B=us-central1-b          # dash-redis-b (L2: other zone, same region)
+REGION=europe-west2
+ZONE_A=europe-west2-a          # workers + dash-redis-a (L0, L1)
+ZONE_B=europe-west2-b          # dash-redis-b (L2: other zone, same region)
 MT=n2-standard-2              # fixed machine type for every VM
 BUCKET=gs://${PROJECT}-dash-dist
 DATASET=dash_dist

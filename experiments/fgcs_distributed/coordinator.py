@@ -14,6 +14,7 @@ import argparse
 import itertools
 import json
 import os
+import shlex
 import subprocess
 import sys
 import time
@@ -39,6 +40,7 @@ def parse():
     a = argparse.ArgumentParser()
     a.add_argument("--block", choices=["E1", "E2a", "E2b"], required=True)
     a.add_argument("--dataset", choices=["original75", "november2025"], default="original75")
+    a.add_argument("--test-start-utc", required=True, help="Verified held-out boundary before 30-row purge")
     a.add_argument("--repeats", type=int, default=10)
     a.add_argument("--first-repeat", type=int, default=0, help="resume from this repeat")
     a.add_argument("--warm", type=int, default=200)
@@ -98,7 +100,7 @@ def launch_run(a, block, repeat, cond, paths, meas):
             if pid == 0:
                 flags.append("--sample-redis")
             cmd = (f"cd {REMOTE_DIR} && ~/venv/bin/python dist_worker.py --repo {REPO} --dataset {a.dataset} --data-glob {DATA[a.dataset]} "
-                   f"--redis-host {redis_host} --run-id {run_id} --experiment {block} "
+                   f"--test-start-utc {shlex.quote(a.test_start_utc)} --redis-host {redis_host} --run-id {run_id} --experiment {block} "
                    f"--placement {cond['placement']} --repeat {repeat} --W {cond['W']} --K {cond['K']} "
                    f"--C {cond['C']} --proc-id {pid} --vm-layout {cond['vm_layout']} --paths {','.join(paths)} "
                    f"--warm {a.warm} --meas {meas} --out {out_remote} {' '.join(flags)}")
@@ -115,7 +117,7 @@ def launch_run(a, block, repeat, cond, paths, meas):
             subprocess.run(["bash", "-lc", f"cp {out_remote}/* {local}/ 2>/dev/null"])
         else:
             subprocess.run(["scp", "-q", "-o", "StrictHostKeyChecking=no", f"{vm}:{out_remote}/*", str(local)])
-    rec = dict(run_id=run_id, campaign=a.campaign, dataset=a.dataset, experiment=block, repeat=repeat, placement=cond["placement"],
+    rec = dict(run_id=run_id, campaign=a.campaign, dataset=a.dataset, test_start_utc=a.test_start_utc, experiment=block, repeat=repeat, placement=cond["placement"],
                W=cond["W"], K=cond["K"], C=cond["C"], vm_layout=cond["vm_layout"], path_order=">".join(paths),
                warm=a.warm, meas_per_path=meas, expected_rows=meas * len(paths), status=status,
                wall_s=round(time.time() - t0, 1), start_utc=datetime.fromtimestamp(t0, timezone.utc).isoformat(),
