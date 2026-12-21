@@ -19,3 +19,8 @@ Set TEST_START_UTC to the independently verified first timestamp of the original
 
 `--test-start-utc` has no default: the original training boundary is not recorded in the repo (see plan, Revision 2026-12-21).
 Region: europe-west2; override zones with `ZONE_A=... ZONE_B=... bash gcp/setup_e1.sh`.
+
+
+## Historical replay protocol amendment (2026-12-21)
+
+For system-only evaluation, explicitly pass `--dataset november2025 --test-start-utc historical-replay`. This reserved literal selects all chronologically sorted, exact-row-deduplicated feature rows, with no holdout cutoff or purge. Same-second distinct rows remain in stable order. It is not a timestamp and does not establish out-of-sample prediction validity. Frozen models, scaler, thresholds, and engines are unchanged. The original timestamp mode remains available only for independently verified pre-purge boundaries. The original75 snapshot has 74,855 raw rows, whereas test_metrics.py requests 230,000 btcusdt_1 rows; their equivalence and actual training invocation are unverified. November2025 contains 2,437,999 raw rows from November 2025 and is a historical system workload, not a verified future test set. Use identical replay mode and dataset across pilot and main comparisons; do not mix modes in analysis. Pilot: `python coordinator.py --block E1 --dataset november2025 --test-start-utc historical-replay --repeats 1 --warm 200 --meas 500 --campaign e1-pilot-replay-20261221 --no-upload`. This amendment supersedes conflicting holdout-only instructions for system-only experiments.

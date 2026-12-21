@@ -50,7 +50,7 @@ def parse():
     a.add_argument("--repo", required=True, help="dash-bound-state root (frozen core files, checked by verify_inputs.py)")
     a.add_argument("--dataset", required=True, choices=["original75", "november2025"])
     a.add_argument("--data-glob", required=True)
-    a.add_argument("--test-start-utc", required=True, help="Verified first timestamp of held-out interval before 30-row purge")
+    a.add_argument("--test-start-utc", required=True, help="Verified UTC holdout boundary before 30-row purge, or historical-replay for system-only evaluation")
     a.add_argument("--cache-dir", default=os.path.expanduser("~/data/cache"))
     a.add_argument("--skip-verify-check", action="store_true", help="local testing only")
     a.add_argument("--redis-host", required=True)
@@ -291,7 +291,7 @@ def main():
     env = dict(meta, python=platform.python_version(), platform=platform.platform(), vcpu=os.cpu_count(),
                cpu_model=_cpu_model(), redis_server=ctl.info("server").get("redis_version"),
                packages={p: _ver(md, p) for p in ("numpy", "pandas", "scikit-learn", "xgboost", "torch", "redis")},
-               input_files=len(files), test_start_utc=a.test_start_utc, purge_rows=30,
+               input_files=len(files), test_start_utc=a.test_start_utc, purge_rows=0 if a.test_start_utc == "historical-replay" else 30,
                input_array_sha256=hashlib.sha256(X.tobytes()).hexdigest(),
                artefact_sha256={n: sha_file(os.path.join(a.repo, n)) for n in
                                 ("s1_xgb_H30_a2_L94.json", "s2_xgb_H30_a2_L94.json", "scaler_H30_a2_L94.pkl",
@@ -308,14 +308,16 @@ def main():
 
 
 def load_features(files, cols, dataset, cache_dir, test_start_utc):
-    """Use a verified chronological holdout boundary, then purge 30 rows.
+    """Historical replay uses all cleaned rows; verified holdout applies a 30-row purge.
     Never infer the training cutoff from the replay dataset size."""
-    cutoff = pd.Timestamp(test_start_utc)
-    if cutoff.tzinfo is None:
-        raise ValueError("test-start-utc must include a timezone")
-    cutoff = cutoff.tz_convert("UTC")
+    historical = test_start_utc == "historical-replay"
+    cutoff = None if historical else pd.Timestamp(test_start_utc)
+    if not historical:
+        if cutoff.tzinfo is None:
+            raise ValueError("test-start-utc must include a timezone")
+        cutoff = cutoff.tz_convert("UTC")
     key = hashlib.sha256(json.dumps([[(os.path.basename(f), sha_file(f)) for f in files],
-                                     str(cutoff), cols, 30, "holdout-v2-keepdup"]).encode()).hexdigest()
+                                     str(cutoff), cols, 0 if historical else 30, "replay-v3-keepdup"]).encode()).hexdigest()
     cache = Path(cache_dir) / f"{dataset}_{key}.npy"
     if cache.is_file():
         X = np.load(cache, allow_pickle=False)
@@ -332,10 +334,10 @@ def load_features(files, cols, dataset, cache_dir, test_start_utc):
     n_dup_sec = int(df["sec"].duplicated().sum())
     if n_dup_sec:
         print(f"note: {n_dup_sec} rows share a timestamp with an earlier row (kept, file order)", file=sys.stderr)
-    heldout = df.loc[df["sec"] >= cutoff].iloc[30:]
+    heldout = df if historical else df.loc[df["sec"] >= cutoff].iloc[30:]
     X = np.ascontiguousarray(heldout[cols].to_numpy(np.float32))
     if not len(X) or not np.isfinite(X).all():
-        raise ValueError("empty or non-finite held-out workload")
+        raise ValueError("empty or non-finite replay workload")
     cache.parent.mkdir(parents=True, exist_ok=True)
     tmp = cache.with_suffix(f".{os.getpid()}.tmp.npy")
     np.save(tmp, X)

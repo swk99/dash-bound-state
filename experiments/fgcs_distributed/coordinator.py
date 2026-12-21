@@ -41,7 +41,7 @@ def parse():
     a = argparse.ArgumentParser()
     a.add_argument("--block", choices=["E1", "E2a", "E2b"], required=True)
     a.add_argument("--dataset", choices=["original75", "november2025"], default="original75")
-    a.add_argument("--test-start-utc", required=True, help="Verified held-out boundary before 30-row purge")
+    a.add_argument("--test-start-utc", required=True, help="Verified UTC holdout boundary before 30-row purge, or historical-replay for system-only evaluation")
     a.add_argument("--repeats", type=int, default=10)
     a.add_argument("--first-repeat", type=int, default=0, help="resume from this repeat")
     a.add_argument("--warm", type=int, default=200)
