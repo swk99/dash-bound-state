@@ -28,4 +28,8 @@ GROUP BY run_id
 UNION ALL
 -- 4) Errors per run (failed requests are kept in the table).
 SELECT 'request_errors', run_id, COUNTIF(NOT ok)
-FROM dash_dist.requests GROUP BY run_id HAVING COUNTIF(NOT ok) > 0;
+FROM dash_dist.requests GROUP BY run_id HAVING COUNTIF(NOT ok) > 0
+UNION ALL
+-- 5) Final Redis list must equal the independent reference window.
+SELECT 'reference_window_mismatch', run_id, COUNTIF(NOT ref_match)
+FROM dash_dist.finals GROUP BY run_id HAVING COUNTIF(NOT ref_match) > 0;

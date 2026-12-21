@@ -46,7 +46,7 @@ Primary contrasts:
 
 ## 3. Infrastructure
 
-- Cloud: GCP free-trial project, single region **us-central1** (low VM prices; GCS free tier applies only to US regions). Region is not an experimental variable.
+- Cloud: GCP free-trial project, single region **europe-west2** (low VM prices; GCS free tier applies only to US regions). Region is not an experimental variable.
 - **Budget constraint:** the free trial limits Compute Engine to 8 concurrent vCPUs. All VMs together stay within 8 vCPUs.
 - Redis: one dedicated **n2-standard-2** VM, fixed version, persistence setting and memory policy across all conditions. Any change in these is treated as a separate condition.
 - Worker VMs: **3 × n2-standard-2** (total 8 vCPUs with Redis). n2 is used instead of e2 for a fixed CPU platform. **Processes per VM never exceed vCPUs (max 2 per VM).**
@@ -256,7 +256,26 @@ This shows how the benefit of command fusion changes under remote placement. It 
 
 - Rough estimate: n2-standard-2 ≈ $0.1/h, so 4 VMs ≈ $0.4/h; ~30 h of runs ≈ $15. Check current prices before starting.
 - BigQuery: ~9M request rows (< 1 GB) stay within the free tier (10 GB storage, 1 TB queries per month).
-- GCS: bucket in us-central1 to use the 5 GB free tier; delete staged Parquet files after loading.
+- GCS: bucket in europe-west2 to use the 5 GB free tier; delete staged Parquet files after loading.
 - Cross-zone traffic (L2): a few GB, a few cents.
 - Stop VMs between experiment blocks (only disk is billed while stopped).
 - Set a billing budget alert at $30.
+
+---
+## Revision 2026-12-21 (supersedes earlier region, dataset and quota statements)
+
+- **Region** London `europe-west2`; zones overridable via `ZONE_A`/`ZONE_B` env (`ZONE_RESOURCE_POOL_EXHAUSTED` seen in `-a` for n2-standard-2).
+- **Quota** global 12 vCPUs, usage 0; experiment budget stays at 8 concurrent vCPUs.
+  E1: 2 Redis VMs + 1 worker (6 vCPUs). E2: 1 Redis VM + 3 workers (8 vCPUs). All `n2-standard-2`, on demand.
+- **Data** `november2025`: 2,438 Parquet files (~205.46 MiB, 2,437,999 rows, 2025-11-01..2025-11-30 UTC) at
+  `gs://dash-fgcs-dataset-2026/btcusdt_2`; `original75`: 75 files, 74,855 rows, 2026-01-23..2026-02-11.
+  168 (november) / 2 (original75) rows share a timestamp with a neighbouring row but carry different values
+  (separate aggregation chunks); they are kept in file order, as in the original replication.
+- **Measurement length** E1 5,000 and E2 20,000 requests per path/repeat initially; frozen only after the pilot.
+- **Replay** measured input indices are fixed across W (120-row reserved prefix; only prefill length varies with W).
+- **Holdout** `--test-start-utc` is mandatory. The repository does not record the original training interval:
+  `train_2.py` splits `labeled_train.parquet` (not in the repo) by `val_ratio=0.2` with a horizon gap, and the
+  2026-10-02 replication replayed all 74,855 rows from index 0 without a holdout. The boundary is therefore
+  **unresolved** and must be supplied from the training data; it is not guessed here.
+- **Run status** `ok` only if every process exits 0, row count equals `meas x paths`, no request failed and every
+  final Redis list equals the independent reference window; otherwise `failed`/`incomplete`.

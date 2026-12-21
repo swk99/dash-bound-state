@@ -13,6 +13,7 @@ Add --dry-run to print the plan only. Add --no-upload to keep results local.
 import argparse
 import itertools
 import json
+import pandas as pd
 import os
 import shlex
 import subprocess
@@ -117,6 +118,14 @@ def launch_run(a, block, repeat, cond, paths, meas):
             subprocess.run(["bash", "-lc", f"cp {out_remote}/* {local}/ 2>/dev/null"])
         else:
             subprocess.run(["scp", "-q", "-o", "StrictHostKeyChecking=no", f"{vm}:{out_remote}/*", str(local)])
+    if status == "ok":  # verify collected records: row count, request errors, reference-window match
+        try:
+            rq = pd.concat([pd.read_parquet(f) for f in local.glob("requests__*.parquet")])
+            fn = pd.concat([pd.read_parquet(f) for f in local.glob("finals__*.parquet")])
+            if len(rq) != meas * len(paths) or int((~rq["ok"]).sum()) or not bool(fn["ref_match"].all()):
+                status = "incomplete" if len(rq) != meas * len(paths) else "failed"
+        except Exception:
+            status = "incomplete"
     rec = dict(run_id=run_id, campaign=a.campaign, dataset=a.dataset, test_start_utc=a.test_start_utc, experiment=block, repeat=repeat, placement=cond["placement"],
                W=cond["W"], K=cond["K"], C=cond["C"], vm_layout=cond["vm_layout"], path_order=">".join(paths),
                warm=a.warm, meas_per_path=meas, expected_rows=meas * len(paths), status=status,

@@ -246,9 +246,16 @@ def main():
                 for j in mine:
                     k = f"dash:state:{sym(j)}"
                     lst = r.lrange(k, 0, -1)
+                    # independent reference: last W processed vectors of this stream, newest first
+                    seen = list(range(120 - a.W, 120)) + [t for seq, jj, t in my_rr if jj == j]
+                    ref = b"".join(np.ascontiguousarray(streams[j][t], dtype=np.float32).tobytes() for t in reversed(seen[-a.W:]))
+                    got = b"".join(lst)
                     finals.append({"path": path, "stream": j, "list_len": len(lst),
-                                   "list_sha256": hashlib.sha256(b"".join(lst)).hexdigest()})
+                                   "list_sha256": hashlib.sha256(got).hexdigest(),
+                                   "ref_sha256": hashlib.sha256(ref).hexdigest(), "ref_match": bool(got == ref)})
                     r.delete(k)
+        # all processes must finish reading their final lists before anyone sweeps leftovers
+        barrier(ctl, f"ctl:{a.run_id}:final", a.C, a.barrier_timeout)
     finally:
         vm_rows = vm_s.close() if vm_s else []
         rd_rows = rd_s.close() if rd_s else []
@@ -293,7 +300,11 @@ def main():
                | {n: sha_file(os.path.join(a.repo, n)) for n in ("engine.py", "models.py", "config.py", "redis_state.py")},
                owned_streams=len(mine), measured_requests=len(req), errors=int((~req["ok"]).sum()))
     (out / f"env__{tag}.json").write_text(json.dumps(env, indent=1))
-    print(json.dumps({"tag": tag, "rows": len(req), "errors": env["errors"]}))
+    expected = sum(1 for seq, _, _ in my_rr if seq >= a.warm) * len(a.paths.split(","))
+    bad_ref = sum(1 for f in finals if not f["ref_match"])
+    print(json.dumps({"tag": tag, "rows": len(req), "expected_rows": expected, "errors": env["errors"], "ref_mismatch": bad_ref}))
+    if env["errors"] or len(req) != expected or bad_ref:
+        sys.exit(3)  # run is failed/incomplete; results stay on disk for inspection
 
 
 def load_features(files, cols, dataset, cache_dir, test_start_utc):
@@ -304,7 +315,7 @@ def load_features(files, cols, dataset, cache_dir, test_start_utc):
         raise ValueError("test-start-utc must include a timezone")
     cutoff = cutoff.tz_convert("UTC")
     key = hashlib.sha256(json.dumps([[(os.path.basename(f), sha_file(f)) for f in files],
-                                     str(cutoff), cols, 30, "holdout-v1"]).encode()).hexdigest()
+                                     str(cutoff), cols, 30, "holdout-v2-keepdup"]).encode()).hexdigest()
     cache = Path(cache_dir) / f"{dataset}_{key}.npy"
     if cache.is_file():
         X = np.load(cache, allow_pickle=False)
@@ -316,8 +327,11 @@ def load_features(files, cols, dataset, cache_dir, test_start_utc):
     if df["sec"].isna().any():
         raise ValueError("missing timestamp")
     df = df.sort_values("sec", kind="stable").drop_duplicates()
-    if df["sec"].duplicated().any():
-        raise ValueError("conflicting duplicate timestamps")
+    # Same-second rows with different values are distinct aggregation chunks (present in the original 75-file
+    # input too, kept there in file order). They are kept as consecutive ticks; stable sort preserves their order.
+    n_dup_sec = int(df["sec"].duplicated().sum())
+    if n_dup_sec:
+        print(f"note: {n_dup_sec} rows share a timestamp with an earlier row (kept, file order)", file=sys.stderr)
     heldout = df.loc[df["sec"] >= cutoff].iloc[30:]
     X = np.ascontiguousarray(heldout[cols].to_numpy(np.float32))
     if not len(X) or not np.isfinite(X).all():
