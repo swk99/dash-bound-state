@@ -32,9 +32,9 @@ import pandas as pd
 import psutil
 import redis
 
-PATHS = ("A", "B1", "B2", "B3", "B4")
+PATHS = ("A", "B1", "B2", "B3", "B4", "B5")
 ENGINE_NAMES = {"A": "A_ProposedStateful", "B1": "B1_RedisFetch", "B2": "B2_InMemoryRecompute",
-                "B3": "B3_LatestFetch", "B4": "B4_FusedLua"}
+                "B3": "B3_LatestFetch", "B4": "B4_FusedLua", "B5": "B5_FusedWindow"}
 
 
 def sha_file(p):
@@ -147,6 +147,11 @@ def schedule(K, W, warm, meas, n_rows):
 
 def main():
     a = parse()
+    requested = a.paths.split(",")
+    if len(set(requested)) != len(requested) or not set(requested).issubset(PATHS):
+        raise SystemExit("invalid or duplicate paths")
+    if a.experiment == "E3" and (set(requested) != {"B1", "B3", "B4", "B5"} or a.C != 1 or a.K != 100 or a.W not in (10, 30, 60, 120) or a.model != "XGBoost" or a.dataset != "november2025" or a.test_start_utc != "historical-replay" or a.skip_verify_check):
+        raise SystemExit("E3 requires the frozen four-path historical replay protocol")
     sys.path.insert(0, a.repo)
     import torch  # noqa: E402  (imported by models; pin threads before loading)
 
@@ -156,7 +161,7 @@ def main():
     from models import load_dash_harness  # noqa: E402
 
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from engines_ext import FusedLuaEngine, LatestFetchEngine  # noqa: E402
+    from engines_ext import FusedLuaEngine, LatestFetchEngine, FusedWindowEngine  # noqa: E402
 
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -210,7 +215,7 @@ def main():
                 tick = lambda j, t: engs[j].process_tick(t)  # noqa: E731
             else:
                 cls = {"A": ProposedStatefulEngine, "B1": RedisFetchBaselineEngine,
-                       "B3": LatestFetchEngine, "B4": FusedLuaEngine}[path]
+                       "B3": LatestFetchEngine, "B4": FusedLuaEngine, "B5": FusedWindowEngine}[path]
                 e = cls(h, r)
                 tick = lambda j, t: e.process_tick(sym(j), streams[j][t])  # noqa: E731
 

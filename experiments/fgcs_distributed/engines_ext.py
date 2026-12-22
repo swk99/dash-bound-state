@@ -95,3 +95,33 @@ class FusedLuaEngine(_NonSeqEngine):
         x = _from_redis_bytes(raw)
         state_ms = (time.perf_counter_ns() - t0) / 1e6
         return self._finish(x, t_start, state_ms, tau, force_stage2)
+
+# B5 has the same update and reply semantics as B1, but one exchange as in B4.
+# Reuse the validation and mutation of B4 verbatim.
+LUA_PUSH_TRIM_WINDOW = LUA_PUSH_TRIM_HEAD.replace(
+    "return redis.call('LINDEX', KEYS[1], 0)",
+    "return redis.call('LRANGE', KEYS[1], 0, w - 1)",
+)
+
+
+class FusedWindowEngine(_NonSeqEngine):
+    """B5: atomic update + full-window read; identical decode to B1."""
+
+    engine_name = "B5_FusedWindow"
+
+    def __init__(self, wrapper, rds):
+        super().__init__(wrapper, rds)
+        self.script = rds.register_script(LUA_PUSH_TRIM_WINDOW)
+
+    def process_tick(self, symbol, feat_vec, tau=None, force_stage2=False):
+        t_start = time.perf_counter_ns()
+        W = int(self.wrapper.lookback_w)
+        key = f"dash:state:{symbol}"
+        feat = _to_feat_vec(feat_vec)
+        t0 = time.perf_counter_ns()
+        raw_list = self.script(keys=[key], args=[feat.tobytes(), W])[::-1]
+        if not raw_list:
+            raise RuntimeError(f"state missing after update: {key}")
+        window = np.stack([_from_redis_bytes(b) for b in raw_list])
+        state_ms = (time.perf_counter_ns() - t0) / 1e6
+        return self._finish(window[-1], t_start, state_ms, tau, force_stage2)

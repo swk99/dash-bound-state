@@ -28,6 +28,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 PATHS = ["A", "B1", "B2", "B3", "B4"]
+FACTORIAL_PATHS = ["B1", "B3", "B4", "B5"]
 WORKERS = ["dash-w1", "dash-w2", "dash-w3"]
 REDIS = {pl: os.environ.get(f"DASH_REDIS_{pl}", h)  # override for testing
          for pl, h in {"L0": "127.0.0.1", "L1": "dash-redis-a", "L2": "dash-redis-b"}.items()}
@@ -39,7 +40,7 @@ SEED = 20261221
 
 def parse():
     a = argparse.ArgumentParser()
-    a.add_argument("--block", choices=["E1", "E2a", "E2b"], required=True)
+    a.add_argument("--block", choices=["E1", "E2a", "E2b", "E3"], required=True)
     a.add_argument("--dataset", choices=["original75", "november2025"], default="original75")
     a.add_argument("--test-start-utc", required=True, help="Verified UTC holdout boundary before 30-row purge, or historical-replay for system-only evaluation")
     a.add_argument("--repeats", type=int, default=10)
@@ -57,11 +58,14 @@ def parse():
 
 def conditions(block, repeat):
     """List of dicts: placement, W, K, C, layout {vm: n_procs}, layout label."""
-    rng = np.random.default_rng([SEED, repeat, ["E1", "E2a", "E2b"].index(block)])
+    rng = np.random.default_rng([SEED, repeat, ["E1", "E2a", "E2b", "E3"].index(block)])
     out = []
     if block == "E1":
         for pl, W, K in itertools.product(["L0", "L1", "L2"], [10, 30, 60, 120], [1, 100]):
             out.append(dict(placement=pl, W=W, K=K, C=1, layout={"dash-w1": 1}))
+    elif block == "E3":
+        for pl, W in itertools.product(["L0", "L1", "L2"], [10, 30, 60, 120]):
+            out.append(dict(placement=pl, W=W, K=100, C=1, layout={"dash-w1": 1}))
     elif block == "E2a":
         rot = repeat % 3  # rotate which VMs carry the processes at low C
         vms = WORKERS[rot:] + WORKERS[:rot]
@@ -122,9 +126,13 @@ def launch_run(a, block, repeat, cond, paths, meas):
         try:
             rq = pd.concat([pd.read_parquet(f) for f in local.glob("requests__*.parquet")])
             fn = pd.concat([pd.read_parquet(f) for f in local.glob("finals__*.parquet")])
+            if block == "E3":
+                from analysis.factorial import validate_records
+                validate_records(rq, fn, meas, cond["W"], cond["K"], paths)
             if len(rq) != meas * len(paths) or int((~rq["ok"]).sum()) or not bool(fn["ref_match"].all()):
                 status = "incomplete" if len(rq) != meas * len(paths) else "failed"
-        except Exception:
+        except Exception as exc:
+            print(f"{run_id}: validation failed: {exc}", file=sys.stderr, flush=True)
             status = "incomplete"
     rec = dict(run_id=run_id, campaign=a.campaign, dataset=a.dataset, test_start_utc=a.test_start_utc, experiment=block, repeat=repeat, placement=cond["placement"],
                W=cond["W"], K=cond["K"], C=cond["C"], vm_layout=cond["vm_layout"], path_order=">".join(paths),
@@ -140,18 +148,35 @@ def launch_run(a, block, repeat, cond, paths, meas):
 
 def main():
     a = parse()
-    meas = a.meas or (5000 if a.block == "E1" else 20000)
-    if a.block == "E1" and not a.dry_run:
-        print("E1 needs dash-redis-a and dash-redis-b running and a local redis on dash-w1 (L0).")
+    meas = a.meas if a.meas is not None else (5000 if a.block in ("E1", "E3") else 20000)
+    if a.repeats <= 0 or not 0 <= a.first_repeat < a.repeats or a.warm < 0 or meas <= 0:
+        raise SystemExit("invalid repeat, warmup or measurement count")
+    if a.block == "E3":
+        if a.dataset != "november2025" or a.test_start_utc != "historical-replay":
+            raise SystemExit("E3 requires november2025 historical-replay")
+        if meas < 100:
+            raise SystemExit("E3 requires >=100 measured requests so every stream is measured")
+        if not (a.dry_run or a.no_upload):
+            raise SystemExit("E3 requires --no-upload; archive and validate separately from prior E1/E2")
+    if a.block in ("E1", "E3") and not a.dry_run:
+        print("E1/E3 needs dash-redis-a and dash-redis-b running and a local redis on dash-w1 (L0).")
+    if a.block == "E3" and not a.dry_run:
+        for manifest in Path(a.results).glob("*/run.json"):
+            prior = json.loads(manifest.read_text())
+            if prior.get("campaign") == a.campaign and prior.get("experiment") == "E3" and prior["repeat"] >= a.first_repeat:
+                raise SystemExit("E3 campaign/repeat already exists; use a new campaign or start at the next intact repeat")
     for rep in range(a.first_repeat, a.repeats):
         conds, rng = conditions(a.block, rep)
         runs = []
         for c in conds:
-            paths = list(rng.permutation(PATHS))
+            paths = list(rng.permutation(FACTORIAL_PATHS if a.block == "E3" else PATHS))
             if a.dry_run:
                 print(rep, c["placement"], c["W"], c["K"], c["C"], c["vm_layout"], ">".join(paths))
                 continue
-            runs.append(launch_run(a, a.block, rep, c, paths, meas))
+            record = launch_run(a, a.block, rep, c, paths, meas)
+            runs.append(record)
+            if a.block == "E3" and record["status"] != "ok":
+                raise SystemExit("E3 stopped on incomplete run; preserve its records and investigate before restarting")
         if a.dry_run or a.no_upload:
             continue
         rc = subprocess.run([sys.executable, str(HERE / "upload_bq.py"), "--bucket", a.bucket, "--dataset", a.bq_dataset,
