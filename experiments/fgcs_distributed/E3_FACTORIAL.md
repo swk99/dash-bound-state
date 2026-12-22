@@ -130,8 +130,10 @@ RTT files and exact commit hash. Example (on w1, outside measurement):
 git rev-parse HEAD > ~/dash-e3-code-commit.txt
 tar -czf ~/dash-e3-main-backup.tar.gz -C "$HOME" dash-e3-main dash-e3-analysis dash-e3-code-commit.txt dash-logs/e3-main.log
 sha256sum ~/dash-e3-main-backup.tar.gz > ~/dash-e3-main-backup.tar.gz.sha256
-gcloud storage cp ~/dash-e3-main-backup.tar.gz ~/dash-e3-main-backup.tar.gz.sha256 gs://project-23668b40-6e48-43ee-8c6-dash-dist/e3-backup/
-gcloud storage ls -l gs://project-23668b40-6e48-43ee-8c6-dash-dist/e3-backup/
+# Replace with your own existing results bucket (without gs://).
+RESULTS_BUCKET="YOUR_RESULTS_BUCKET"
+gcloud storage cp ~/dash-e3-main-backup.tar.gz ~/dash-e3-main-backup.tar.gz.sha256 "gs://${RESULTS_BUCKET}/e3-backup/"
+gcloud storage ls -l "gs://${RESULTS_BUCKET}/e3-backup/"
 ```
 
 Verify backup contents and checksums after download. Exit to Cloud Shell, then
