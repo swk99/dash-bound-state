@@ -73,7 +73,7 @@ e4 = {c: piv("E4", c, ("placement", "W", "repeat")) for c in ["p50", "p99", "mea
 rep = lambda d: d.groupby(["placement", "repeat"]).mean()
 
 # ---- Tables, every numeric cell ----
-T = "Table 3 (tab:pooled)"
+T = "Table 4 (tab:pooled)"
 pair, rows = None, [r for r in table("tab:pooled") if re.search(r"L[012]", r[1] if len(r) > 1 else "")]
 names = [("B1", "B3")] * 3 + [("B3", "B4")] * 3 + [("B4", "A")] * 3
 assert len(rows) == 9
@@ -81,7 +81,7 @@ for (a, b), r in zip(names, rows):
     for cell, met in zip(r[2:5], ["p50", "s50", "i50"]):
         ci(T, f"{a}-{b} {r[1]} {met}", cell, rep(e1[met][a] - e1[met][b])[r[1]])
 
-T = "Table 4 (tab:e3)"
+T = "Table 5 (tab:e3)"
 v = e3["p50"]
 E3C = [v.B1 - v.B3, v.B5 - v.B4, v.B1 - v.B5, v.B3 - v.B4, v.B5 - v.B3, (v.B1 - v.B3) - (v.B5 - v.B4)]
 rows = [r for r in table("tab:e3") if "[" in " ".join(r[1:]) ]
@@ -90,7 +90,7 @@ for r, d in zip(rows, E3C):
     for j, pl in enumerate(PL):
         ci(T, f"{r[0][-60:]} {pl}", r[1 + 2 * j], rep(d)[pl], npos=r[2 + 2 * j])
 
-T = "Table 5 (tab:e4)"
+T = "Table 6 (tab:e4)"
 v = e4["p50"]
 rows = [r for r in table("tab:e4") if re.match(r".*L[012]$", r[0], re.S)]
 assert len(rows) == 6
@@ -105,39 +105,39 @@ rows = cell_rows("tab:e1cells"); assert len(rows) == 24
 for r in rows:
     pl, k, w = r[0][-2:], int(r[1]), int(r[2])
     for j, p in enumerate(P5):
-        add("Table A.6 (tab:e1cells)", f"P50 {pl} K={k} W={w} {p}", r[3 + j], e1["p50"][p].loc[pl, w, k].mean(), 3, formula="mean over 10 repeats of run P50")
-        add("Table A.6 (tab:e1cells)", f"P99 {pl} K={k} W={w} {p}", r[9 + j], e1["p99"][p].loc[pl, w, k].median(), 3, formula="median over 10 repeats of run P99")
+        add("Table A.7 (tab:e1cells)", f"P50 {pl} K={k} W={w} {p}", r[3 + j], e1["p50"][p].loc[pl, w, k].mean(), 3, formula="mean over 10 repeats of run P50")
+        add("Table A.7 (tab:e1cells)", f"P99 {pl} K={k} W={w} {p}", r[9 + j], e1["p99"][p].loc[pl, w, k].median(), 3, formula="median over 10 repeats of run P99")
 rows = cell_rows("tab:contrasts"); assert len(rows) == 24
 for r in rows:
     pl, k, w = r[0][-2:], int(r[1]), int(r[2])
     for j, (a, b) in enumerate([("B1", "B3"), ("B3", "B4"), ("B4", "A")]):
-        ci("Table A.7 (tab:contrasts)", f"{a}-{b} {pl} K={k} W={w}", r[3 + 2 * j], (e1["p50"][a] - e1["p50"][b]).loc[pl, w, k], npos=r[4 + 2 * j])
+        ci("Table A.8 (tab:contrasts)", f"{a}-{b} {pl} K={k} W={w}", r[3 + 2 * j], (e1["p50"][a] - e1["p50"][b]).loc[pl, w, k], npos=r[4 + 2 * j])
 rows = cell_rows("tab:p99"); assert len(rows) == 24
 for r in rows:
     pl, k, w = r[0][-2:], int(r[1]), int(r[2])
     for j, p in enumerate(P5):
         x = e1["p99"][p].loc[pl, w, k]
         for name, pr, val in zip(["mean", "min", "max"], re.findall(r"\d+\.\d+", r[3 + j]), [x.mean(), x.min(), x.max()]):
-            add("Table A.8 (tab:p99)", f"P99 {name} {pl} K={k} W={w} {p}", pr, val, 2, formula=name + " over 10 repeats of run P99")
+            add("Table A.9 (tab:p99)", f"P99 {name} {pl} K={k} W={w} {p}", pr, val, 2, formula=name + " over 10 repeats of run P99")
 v = e3["p50"]
 rows = cell_rows("tab:e3cells"); assert len(rows) == 12
 for r in rows:
     pl, w = r[0][-2:], int(r[1])
     for j, (n, d) in enumerate([("narrow alone", v.B1 - v.B3), ("fuse alone", v.B1 - v.B5), ("B5-B3", v.B5 - v.B3), ("interaction", (v.B1 - v.B3) - (v.B5 - v.B4))]):
-        ci("Table A.9 (tab:e3cells)", f"{n} {pl} W={w}", r[2 + 2 * j], d.loc[pl, w], npos=r[3 + 2 * j])
+        ci("Table A.10 (tab:e3cells)", f"{n} {pl} W={w}", r[2 + 2 * j], d.loc[pl, w], npos=r[3 + 2 * j])
 rows = [r for r in table("tab:e2") if re.search(r"E2[ab]$", r[0])]; assert len(rows) == 30
 g2 = M[M.experiment.isin(["E2a", "E2b"])].groupby(["experiment", "C", "nvm", "P"])[["p50", "p99", "i50", "rps", "redis", "vmcpu"]].mean()
 for r in rows:
     key = (r[0][-3:], int(r[1]), int(r[2]), r[3])
     for pr, col, dec, sc, u in zip(r[4:10], ["p50", "p99", "i50", "rps", "redis", "vmcpu"], [3, 3, 3, 0, 1, 0], [1, 1, 1, 1, 100, 1], ["ms"] * 3 + ["1/s", "%", "%"]):
-        add("Table A.11 (tab:e2)", f"{col} {key}", pr, sc * g2.loc[key, col], dec, u, "mean over 10 repeats")
+        add("Table A.12 (tab:e2)", f"{col} {key}", pr, sc * g2.loc[key, col], dec, u, "mean over 10 repeats")
 if "\\label{tab:e4prio}" in TEX:
     v = e4["p50"]
     rows = cell_rows("tab:e4prio"); assert len(rows) == 6
     for r in rows:
         pl, w = r[0][-2:], int(r[1])
         for j, (n, d) in enumerate([("B5-B3", v.B5 - v.B3), ("B7-B3", v.B7 - v.B3), ("excess script", v.B3 + v.B5 - v.B1 - v.B4), ("excess pipeline", v.B3 + v.B7 - v.B1 - v.B6)]):
-            ci("Table A.10 (tab:e4prio)", f"{n} {pl} W={w}", r[2 + 2 * j], d.loc[pl, w], npos=r[3 + 2 * j])
+            ci("Table A.11 (tab:e4prio)", f"{n} {pl} W={w}", r[2 + 2 * j], d.loc[pl, w], npos=r[3 + 2 * j])
 
 # ---- Text: Method ----
 L = "Sections 4 and 5.1"
@@ -286,8 +286,8 @@ o3 = pd.read_csv(DATA / "e3_per_run.csv").merge(M[M.experiment == "E3"], on=["re
 o4 = pd.read_csv(DATA / "e4_per_run.csv").merge(M[M.experiment == "E4"], on=["repeat", "placement", "W", "P"], suffixes=("_csv", ""))
 o2 = pd.read_csv(DATA / "e2_per_run.csv").merge(M, on=["run_id", "P"], suffixes=("_csv", ""))
 o1 = pd.read_csv(DATA / "decomp_per_run.csv").merge(M, on=["run_id", "P"], suffixes=("_csv", ""))
-for n, size, a, b in [("per_run_metrics.csv p50 (Figs. 4, 7)", 1500, old.p50_csv, old.p50), ("per_run_metrics.csv p99", 1500, old.p99_csv, old.p99), ("decomp_per_run.csv share (Fig. 3)", 1500, o1.share_csv, o1.share),
-                      ("decomp_per_run.csv mean (Fig. 3)", 1500, o1.tot, o1["mean"]), ("e3_per_run.csv P50 (Fig. 5)", 480, o3.P50, o3.p50), ("e4_per_run.csv P50", 360, o4.P50, o4.p50), ("e2_per_run.csv rps (Fig. 7)", 300, o2.rps_csv, o2.rps)]:
+for n, size, a, b in [("per_run_metrics.csv p50 (Fig. 4a)", 1500, old.p50_csv, old.p50), ("per_run_metrics.csv p99", 1500, old.p99_csv, old.p99), ("decomp_per_run.csv share (Fig. 3)", 1500, o1.share_csv, o1.share),
+                      ("decomp_per_run.csv mean (Fig. 3)", 1500, o1.tot, o1["mean"]), ("e3_per_run.csv P50 (Fig. 4b)", 480, o3.P50, o3.p50), ("e4_per_run.csv P50", 360, o4.P50, o4.p50), ("e2_per_run.csv rps (Fig. 5)", 300, o2.rps_csv, o2.rps)]:
     dif = (a - b).abs().max()
     reg.append(dict(location="Figure data", claim=f"{n}: {len(a)} rows", printed="0", recomputed=f"{dif:.2g}", unit="largest absolute difference", difference=f"{dif:.2g}", source="CSV in the source package against metrics.csv", formula="", status="MATCH" if len(a) == size and dif < 1e-6 * max(1, b.max()) else "MISMATCH"))
 
