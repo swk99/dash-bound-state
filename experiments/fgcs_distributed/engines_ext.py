@@ -13,7 +13,7 @@ import numpy as np
 import redis
 
 from engine import _from_redis_bytes, _to_feat_vec
-from redis_state import RedisWindowWriter
+from redis_state import LUA_PUSH_TRIM, RedisWindowWriter
 
 # Same validation and list layout as LUA_PUSH_TRIM, plus the newest entry returned.
 LUA_PUSH_TRIM_HEAD = """
@@ -120,6 +120,64 @@ class FusedWindowEngine(_NonSeqEngine):
         feat = _to_feat_vec(feat_vec)
         t0 = time.perf_counter_ns()
         raw_list = self.script(keys=[key], args=[feat.tobytes(), W])[::-1]
+        if not raw_list:
+            raise RuntimeError(f"state missing after update: {key}")
+        window = np.stack([_from_redis_bytes(b) for b in raw_list])
+        state_ms = (time.perf_counter_ns() - t0) / 1e6
+        return self._finish(window[-1], t_start, state_ms, tau, force_stage2)
+
+
+class _PipelinedEngine(_NonSeqEngine):
+    """Same two commands as B3/B1 (update script, then read), sent in one non-transactional pipeline.
+
+    EVALSHA is queued directly. Queuing a redis-py Script object instead makes every
+    execute() issue SCRIPT EXISTS first, which would add a second round trip.
+    The server may interleave other clients between the two commands; each stream has
+    one writer here, so the reply still reflects this update.
+    """
+
+    def __init__(self, wrapper, rds):
+        super().__init__(wrapper, rds)
+        self.sha = rds.script_load(LUA_PUSH_TRIM)
+
+    def _exchange(self, key, payload, W, read_to_queue):
+        pipe = self.rds.pipeline(transaction=False)
+        pipe.evalsha(self.sha, 1, key, payload, W)
+        read_to_queue(pipe)
+        return pipe.execute()[1]  # raises on any command error, including NOSCRIPT
+
+
+class PipelinedLatestEngine(_PipelinedEngine):
+    """B6: update + LINDEX 0 in one pipeline (one round trip, one 24-byte vector)."""
+
+    engine_name = "B6_PipelinedLatest"
+
+    def process_tick(self, symbol, feat_vec, tau=None, force_stage2=False):
+        t_start = time.perf_counter_ns()
+        W = int(self.wrapper.lookback_w)
+        key = f"dash:state:{symbol}"
+        feat = _to_feat_vec(feat_vec)
+        t0 = time.perf_counter_ns()
+        raw = self._exchange(key, feat.tobytes(), W, lambda p: p.lindex(key, 0))
+        if raw is None:
+            raise RuntimeError(f"state missing after update: {key}")
+        x = _from_redis_bytes(raw)
+        state_ms = (time.perf_counter_ns() - t0) / 1e6
+        return self._finish(x, t_start, state_ms, tau, force_stage2)
+
+
+class PipelinedWindowEngine(_PipelinedEngine):
+    """B7: update + LRANGE in one pipeline (one round trip, full window; decode as in B1)."""
+
+    engine_name = "B7_PipelinedWindow"
+
+    def process_tick(self, symbol, feat_vec, tau=None, force_stage2=False):
+        t_start = time.perf_counter_ns()
+        W = int(self.wrapper.lookback_w)
+        key = f"dash:state:{symbol}"
+        feat = _to_feat_vec(feat_vec)
+        t0 = time.perf_counter_ns()
+        raw_list = self._exchange(key, feat.tobytes(), W, lambda p: p.lrange(key, 0, W - 1))[::-1]
         if not raw_list:
             raise RuntimeError(f"state missing after update: {key}")
         window = np.stack([_from_redis_bytes(b) for b in raw_list])
