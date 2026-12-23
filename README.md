@@ -1,4 +1,4 @@
-# DASH: per-request records of experiments E1-E4
+# DASH: input series and per-request records of experiments E1-E4
 
 Measurement records for "Placement-dependent state-access costs in bounded-state streaming inference: A multi-node evaluation of DASH". Recorded on Google Cloud (europe-west2) on 21-23 December 2026.
 
@@ -20,7 +20,11 @@ Measurement records for "Placement-dependent state-access costs in bounded-state
 - `marks__*.parquet`: start and end of each path
 - `redis_metrics__*.parquet`, `vm_metrics__*.parquet`: one-second resource samples
 
-`ping/` holds the 10,000 `PING` round-trip times per placement. The records contain no market data. The input series is described in the paper.
+`ping/` holds the 10,000 `PING` round-trip times per placement. The records themselves contain no market data; `input_row` points to a row of the input series.
+
+## Input series
+
+`input/november2025_flush_*.zip` hold the 2,438 Parquet files of the replayed series: one-second aggregates and features derived from BTCUSDT trades, 1-30 November 2025, 2,437,999 rows. `input/november2025_file_hashes.json` lists the SHA-256 digest of every file. The experiments read the files in numerical order, sort the rows by `sec` with a stable sort and keep the columns `r_t, sigma_hat, OFI_t, Imbalance_t, VolSpike_t, msg_count` as float32. The resulting array has the SHA-256 digest `e1cd7d2a19eacd3b09bde76b8fc1b571ce40d88f0ac7627fa20a75d492a29d87`, which every process logged.
 
 ## Recompute the results
 
